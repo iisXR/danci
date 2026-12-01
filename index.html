@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Three.js Toon Model Viewer — Animated soft-body2.glb</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1a1d24;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f3f4f6;
+    }
+
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+
+    #controls {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      background: rgba(20, 22, 28, 0.82);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 14px 16px;
+      width: 240px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 13px;
+      z-index: 10;
+    }
+
+    #controls h1 {
+      font-size: 14px;
+      font-weight: 600;
+      color: #ffffff;
+      margin-bottom: 2px;
+    }
+
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    label {
+      color: #cbd5e1;
+      font-size: 12px;
+    }
+
+    select, button {
+      background: #2b303b;
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    button:hover, select:hover {
+      background: #383f4d;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-row button {
+      flex: 1;
+    }
+
+    #status {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      background: rgba(20, 22, 28, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container">
+    <div id="controls">
+      <h1>Toon Model Viewer</h1>
+      <div class="control-row">
+        <label for="tone-select">Toon Bands</label>
+        <select id="tone-select">
+          <option value="3">3-Tone</option>
+          <option value="4" selected>4-Tone</option>
+          <option value="5">5-Tone</option>
+        </select>
+      </div>
+      <div class="control-row">
+        <label for="outline-toggle">Ink Outline</label>
+        <input type="checkbox" id="outline-toggle" checked />
+      </div>
+      <div class="control-row" id="anim-row" style="display: none;">
+        <label for="anim-select">Animation</label>
+        <select id="anim-select"></select>
+      </div>
+      <div class="btn-row">
+        <button id="play-pause-btn" disabled>Pause</button>
+        <button id="reset-cam-btn">Reset View</button>
+      </div>
+    </div>
+    <div id="status">Loading Animated soft-body2.glb...</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+
+    const MODEL_PATH = encodeURI('./Animated soft-body2.glb');
+
+    const container = document.getElementById('canvas-container');
+    const statusEl = document.getElementById('status');
+    const toneSelect = document.getElementById('tone-select');
+    const outlineToggle = document.getElementById('outline-toggle');
+    const animRow = document.getElementById('anim-row');
+    const animSelect = document.getElementById('anim-select');
+    const playPauseBtn = document.getElementById('play-pause-btn');
+    const resetCamBtn = document.getElementById('reset-cam-btn');
+
+    // Scene, Camera, Renderer
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1e222a);
+
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      window.innerWidth / window.innerHeight,
+      0.01,
+      1000
+    );
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const outlineEffect = new OutlineEffect(renderer, {
+      defaultThickness: 0.004,
+      defaultColor: [0.05, 0.05, 0.08],
+      defaultAlpha: 1.0,
+      defaultKeepAlive: true
+    });
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+
+    // Lighting tailored for Toon Shading
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+    keyLight.position.set(4, 7, 5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x8ec5fc, 0.7);
+    rimLight.position.set(-5, 3, -4);
+    scene.add(rimLight);
+
+    // Ground plane for shadow reference
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.ShadowMaterial({ opacity: 0.25 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Build a nearest-neighbor gradient texture for MeshToonMaterial
+    function createToonGradient(steps) {
+      const colors = new Uint8Array(steps * 4);
+      for (let i = 0; i < steps; i++) {
+        const shade = Math.round((i / (steps - 1)) * 215 + 40);
+        colors[i * 4 + 0] = shade;
+        colors[i * 4 + 1] = shade;
+        colors[i * 4 + 2] = shade;
+        colors[i * 4 + 3] = 255;
+      }
+      const texture = new THREE.DataTexture(colors, steps, 1, THREE.RGBAFormat);
+      texture.minFilter = THREE.NearestFilter;
+      texture.magFilter = THREE.NearestFilter;
+      texture.generateMipmaps = false;
+      texture.needsUpdate = true;
+      return texture;
+    }
+
+    let currentGradient = createToonGradient(4);
+    const toonMaterials = [];
+
+    function toToonMaterial(sourceMat) {
+      const color = sourceMat?.color ? sourceMat.color.clone() : new THREE.Color(0x60a5fa);
+      const map = sourceMat?.map || null;
+      if (map) {
+        map.colorSpace = THREE.SRGBColorSpace;
+      }
+
+      const toonMat = new THREE.MeshToonMaterial({
+        color,
+        map,
+        gradientMap: currentGradient,
+        vertexColors: sourceMat?.vertexColors ?? false,
+        transparent: sourceMat?.transparent ?? false,
+        opacity: sourceMat?.opacity ?? 1,
+        side: sourceMat?.side ?? THREE.FrontSide
+      });
+
+      toonMaterials.push(toonMat);
+      return toonMat;
+    }
+
+    // Camera framing helper
+    let defaultCameraPos = new THREE.Vector3(0, 1.5, 4);
+    let defaultTarget = new THREE.Vector3(0, 0.5, 0);
+
+    function frameObject(object) {
+      const box = new THREE.Box3().setFromObject(object);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+
+      // Place ground just beneath the model
+      ground.position.y = box.min.y;
+
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const fov = camera.fov * (Math.PI / 180);
+      const distance = (maxDim / (2 * Math.tan(fov / 2))) * 1.6;
+
+      defaultTarget.copy(center);
+      defaultCameraPos.set(
+        center.x + distance * 0.65,
+        center.y + distance * 0.35,
+        center.z + distance
+      );
+
+      camera.position.copy(defaultCameraPos);
+      camera.near = maxDim / 100;
+      camera.far = maxDim * 100;
+      camera.updateProjectionMatrix();
+
+      controls.target.copy(defaultTarget);
+      controls.update();
+    }
+
+    // Animation state
+    let mixer = null;
+    let activeAction = null;
+    let animations = [];
+    let isPlaying = true;
+
+    function playAnimation(index) {
+      if (!mixer || !animations[index]) return;
+      if (activeAction) {
+        activeAction.stop();
+      }
+      activeAction = mixer.clipAction(animations[index]);
+      activeAction.reset().play();
+      activeAction.paused = !isPlaying;
+    }
+
+    // Load GLB model
+    const loader = new GLTFLoader();
+    loader.load(
+      MODEL_PATH,
+      (gltf) => {
+        const model = gltf.scene;
+
+        model.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+
+            if (Array.isArray(child.material)) {
+              child.material = child.material.map(toToonMaterial);
+            } else {
+              child.material = toToonMaterial(child.material);
+            }
+          }
+        });
+
+        scene.add(model);
+        frameObject(model);
+
+        animations = gltf.animations || [];
+        if (animations.length > 0) {
+          mixer = new THREE.AnimationMixer(model);
+          playPauseBtn.disabled = false;
+
+          if (animations.length > 1) {
+            animRow.style.display = 'flex';
+            animations.forEach((clip, idx) => {
+              const option = document.createElement('option');
+              option.value = idx;
+              option.textContent = clip.name || `Animation ${idx + 1}`;
+              animSelect.appendChild(option);
+            });
+          }
+
+          playAnimation(0);
+          statusEl.textContent = `Loaded Animated soft-body2.glb (${animations.length} animation${animations.length > 1 ? 's' : ''})`;
+        } else {
+          statusEl.textContent = 'Loaded Animated soft-body2.glb (no animations found)';
+        }
+      },
+      (progress) => {
+        if (progress.total > 0) {
+          const pct = Math.round((progress.loaded / progress.total) * 100);
+          statusEl.textContent = `Loading Animated soft-body2.glb... ${pct}%`;
+        }
+      },
+      (error) => {
+        console.error('Error loading GLB:', error);
+        statusEl.textContent = 'Failed to load model. Serve this folder over HTTP (e.g. python3 -m http.server).';
+      }
+    );
+
+    // UI Events
+    toneSelect.addEventListener('change', (e) => {
+      const steps = parseInt(e.target.value, 10);
+      const nextGradient = createToonGradient(steps);
+      toonMaterials.forEach((mat) => {
+        mat.gradientMap = nextGradient;
+        mat.needsUpdate = true;
+      });
+      currentGradient.dispose();
+      currentGradient = nextGradient;
+    });
+
+    animSelect.addEventListener('change', (e) => {
+      playAnimation(parseInt(e.target.value, 10));
+    });
+
+    playPauseBtn.addEventListener('click', () => {
+      if (!activeAction) return;
+      isPlaying = !isPlaying;
+      activeAction.paused = !isPlaying;
+      playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play';
+    });
+
+    resetCamBtn.addEventListener('click', () => {
+      camera.position.copy(defaultCameraPos);
+      controls.target.copy(defaultTarget);
+      controls.update();
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Render loop
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      if (mixer) {
+        mixer.update(delta);
+      }
+      controls.update();
+
+      if (outlineToggle.checked) {
+        outlineEffect.render(scene, camera);
+      } else {
+        renderer.render(scene, camera);
+      }
+    }
+    animate();
+  </script>
+</body>
+</html>
